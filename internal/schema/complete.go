@@ -323,6 +323,24 @@ func Complete(text string, pos int, s *Schema, force bool) (start int, items []I
 		wantTable = tableContext[prev] || (prev == "," && fromListContext(toks))
 	}
 
+	// After FROM/JOIN/UPDATE (or a comma in a FROM list) a table picked by
+	// its abbreviation gets the typed abbreviation as alias: "pdi" ->
+	// "PROCESS_DOC_IN pdi".
+	aliasable := false
+	if n := len(toks); n > 0 && word != "" && !keywordSet[strings.ToUpper(word)] {
+		switch prev := strings.ToUpper(toks[n-1].text); prev {
+		case "FROM", "JOIN", "UPDATE":
+			aliasable = true
+		case ",":
+			aliasable = wantTable
+		}
+		if aliasable && s != nil {
+			if _, used := tableAliases(stmt, s)[lw]; used {
+				aliasable = false
+			}
+		}
+	}
+
 	var cs []cand
 	add := func(it Item, base, r int) {
 		if r >= 0 {
@@ -340,7 +358,12 @@ func Complete(text string, pos int, s *Schema, force bool) (start int, items []I
 			if alt := matchRank(t.Name, lw); r < 0 || (alt >= 0 && alt < r) {
 				r = alt
 			}
-			add(Item{name, t.Name, KindTable, ""}, tableBase, r)
+			it := Item{name, t.Name, KindTable, ""}
+			if aliasable && wantTable && isAbbrevRank(r) {
+				it.Text = name + " " + word
+				it.Detail = "table, alias " + word
+			}
+			add(it, tableBase, r)
 		}
 		if !wantTable {
 			for _, t := range refs {
@@ -400,15 +423,109 @@ func fromListContext(toks []token) bool {
 	return false
 }
 
-// matchRank returns 0 for a prefix match, 50 for a substring match (only
-// with 2+ typed chars) and -1 for no match. An empty word matches all.
+// tableAliases returns the aliases already declared in stmt.
+func tableAliases(stmt string, s *Schema) map[string]*Table {
+	_, a := tableRefs(stmt, s)
+	return a
+}
+
+// Match ranks, lower is better.
+const (
+	rankPrefix       = 0
+	rankInitials     = 20 // "pdi" -> PROCESS_DOC_IN
+	rankAbbrev       = 30 // "prdoin" -> PROCESS_DOC_IN
+	rankSubstring    = 50
+	maxAbbrevSegment = 16
+)
+
+func isAbbrevRank(r int) bool { return r == rankInitials || r == rankAbbrev }
+
+// matchRank returns rankPrefix for a prefix match, an abbreviation rank when
+// the word is built from prefixes of the name's words (only with 2+ typed
+// chars), rankSubstring for a substring match (2+ chars) and -1 for no match.
+// An empty word matches all.
 func matchRank(name, lw string) int {
 	ln := strings.ToLower(name)
 	switch {
 	case strings.HasPrefix(ln, lw):
-		return 0
-	case len(lw) >= 2 && strings.Contains(ln, lw):
-		return 50
+		return rankPrefix
+	case len(lw) >= 2:
+		if r := abbrevRank(name, lw); r >= 0 {
+			return r
+		}
+		if strings.Contains(ln, lw) {
+			return rankSubstring
+		}
+	}
+	return -1
+}
+
+// nameSegments splits the unqualified part of an identifier into lower-cased
+// words at '_', '$', '#' and lower-to-upper case changes:
+// "hr.PROCESS_DOC_IN" and "processDocIn" -> [process doc in].
+func nameSegments(name string) []string {
+	if i := strings.LastIndexByte(name, '.'); i >= 0 {
+		name = name[i+1:]
+	}
+	var segs []string
+	var cur []rune
+	prevLower := false
+	flush := func() {
+		if len(cur) > 0 {
+			segs = append(segs, strings.ToLower(string(cur)))
+			cur = cur[:0]
+		}
+	}
+	for _, r := range name {
+		switch {
+		case r == '_' || r == '$' || r == '#':
+			flush()
+			prevLower = false
+			continue
+		case unicode.IsUpper(r) && prevLower:
+			flush()
+		}
+		cur = append(cur, r)
+		prevLower = unicode.IsLower(r)
+	}
+	flush()
+	return segs
+}
+
+// abbrevRank matches lw against a name made of several words: the word must
+// be the concatenation of non-empty prefixes of the name's words, in order,
+// starting with the first word (later words may be skipped). Typing exactly
+// every word's initial gives rankInitials, any other abbreviation rankAbbrev.
+func abbrevRank(name, lw string) int {
+	segs := nameSegments(name)
+	if len(segs) < 2 || len(segs) > maxAbbrevSegment {
+		return -1
+	}
+	initials := make([]byte, 0, len(segs))
+	for _, sg := range segs {
+		initials = append(initials, sg[0])
+	}
+	if string(initials) == lw {
+		return rankInitials
+	}
+	var match func(si, wi int) bool
+	match = func(si, wi int) bool {
+		if wi == len(lw) {
+			return true
+		}
+		if si == len(segs) {
+			return false
+		}
+		sg := segs[si]
+		for k := 1; k <= len(sg) && wi+k <= len(lw) && sg[k-1] == lw[wi+k-1]; k++ {
+			if match(si+1, wi+k) {
+				return true
+			}
+		}
+		return si > 0 && match(si+1, wi) // skip a later word
+	}
+	if match(0, 0) {
+		return rankAbbrev
 	}
 	return -1
 }

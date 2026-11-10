@@ -158,3 +158,75 @@ func TestCacheRoundTrip(t *testing.T) {
 		t.Errorf("loaded %+v", got)
 	}
 }
+
+func abbrevSchema() *Schema {
+	s := &Schema{Version: cacheVersion, Tables: []Table{
+		{Name: "PROCESS_DOC_IN", Columns: []Column{{"DOC_ID", "NUMBER"}, {"CREATED_DATE", "DATE"}}},
+		{Name: "PROCESS_DOC_OUT", Columns: []Column{{"DOC_ID", "NUMBER"}}},
+		{Name: "PDI", Columns: []Column{{"ID", "NUMBER"}}},
+		{Name: "processDocInfo", Columns: []Column{{"id", "int4"}}},
+	}}
+	s.index()
+	return s
+}
+
+func TestAbbrevRank(t *testing.T) {
+	cases := []struct {
+		name, word string
+		want       int
+	}{
+		{"PROCESS_DOC_IN", "pdi", rankInitials},
+		{"PROCESS_DOC_IN", "prdoin", rankAbbrev},
+		{"PROCESS_DOC_IN", "pdin", rankAbbrev},
+		{"PROCESS_DOC_IN", "pi", rankAbbrev}, // middle word skipped
+		{"PROCESS_DOC_IN", "di", -1},         // must start at the first word
+		{"PROCESS_DOC_IN", "pdx", -1},
+		{"hr.PROCESS_DOC_IN", "pdi", rankInitials},
+		{"processDocIn", "pdi", rankInitials},
+		{"USERS", "us", -1}, // single word: prefix matching covers it
+	}
+	for _, c := range cases {
+		if got := abbrevRank(c.name, c.word); got != c.want {
+			t.Errorf("abbrevRank(%q, %q) = %d, want %d", c.name, c.word, got, c.want)
+		}
+	}
+}
+
+func TestCompleteAbbrevAddsAlias(t *testing.T) {
+	s := abbrevSchema()
+	word, got := complete(t, s, "select * from pdi|", false)
+	// A real prefix match wins and gets no alias.
+	if word != "pdi" || len(got) < 2 || got[0] != "PDI" {
+		t.Fatalf("word %q got %v", word, got)
+	}
+	if !has(got, "PROCESS_DOC_IN pdi", "processDocInfo pdi") {
+		t.Errorf("abbreviation with alias missing: %v", got)
+	}
+	if has(got, "PROCESS_DOC_OUT pdi") {
+		t.Errorf("non-matching table offered: %v", got)
+	}
+	// JOIN and a FROM list also alias.
+	_, got = complete(t, s, "select * from PDI x join pdo|", false)
+	if len(got) == 0 || got[0] != "PROCESS_DOC_OUT pdo" {
+		t.Errorf("join: %v", got)
+	}
+	_, got = complete(t, s, "select * from PDI x, pdo|", false)
+	if len(got) == 0 || got[0] != "PROCESS_DOC_OUT pdo" {
+		t.Errorf("from list: %v", got)
+	}
+	// INTO takes no alias.
+	_, got = complete(t, s, "insert into pdo|", false)
+	if len(got) == 0 || got[0] != "PROCESS_DOC_OUT" {
+		t.Errorf("into: %v", got)
+	}
+	// An alias already used in the statement is not reused.
+	_, got = complete(t, s, "select * from PDI pdo join pdo|", false)
+	if len(got) == 0 || got[0] != "PROCESS_DOC_OUT" {
+		t.Errorf("used alias: %v", got)
+	}
+	// Columns match by abbreviation too, without alias.
+	_, got = complete(t, s, "select cd| from PROCESS_DOC_IN", false)
+	if len(got) == 0 || got[0] != "CREATED_DATE" {
+		t.Errorf("column abbrev: %v", got)
+	}
+}
