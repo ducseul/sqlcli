@@ -62,6 +62,32 @@ sqlcli -type mariadb -host db.local -u root -p secret -db shop   # -u / -p are s
 Flags override values parsed from the connection string.
 If no password is given you are prompted (hidden input). `SQLCLI_DSN` and `SQLCLI_PASSWORD` env vars are honoured.
 
+## Connect from an application config
+
+Point sqlcli at the config file of a Java application and it uses that application's datasource. Nothing secret goes on the command line, so the password stays out of shell history, and connecting to a project's database is one short command.
+
+```bash
+sqlcli application.yml                      # a config file as the bare argument
+sqlcli .                                    # a project directory: ., config/, src/main/resources/ are searched
+sqlcli -config src/main/resources/application-dev.properties
+sqlcli -config application.yml -profile dev # Spring profile
+sqlcli application.properties#report        # one of several datasources
+sqlcli hibernate.cfg.xml -sql "select count(*) from orders"
+```
+
+| File | Keys read |
+|---|---|
+| `application.properties`, `application.yml` / `.yaml` (Spring Boot) | `spring.datasource.url` / `username` / `password`, `spring.datasource.hikari.jdbc-url`, `spring.r2dbc.url`, `spring.flyway.*`, `spring.liquibase.*`, and any custom `<prefix>.url` / `<prefix>.jdbc-url` holding a JDBC URL (e.g. `app.datasource.report.jdbc-url`) |
+| `hibernate.properties`, `hibernate.cfg.xml` | `hibernate.connection.url` / `username` / `password` (also `connection.*` in the XML) |
+| `persistence.xml` (JPA) | `javax.persistence.jdbc.*` / `jakarta.persistence.jdbc.*` (`url`, `user`, `password`) |
+
+- With a directory, the first of `application.properties`, `application.yml`, `application.yaml`, `hibernate.properties`, `hibernate.cfg.xml`, `META-INF/persistence.xml` is used, looked up in `.`, `config/`, `src/main/resources/`, `src/main/resources/config/`, `resources/`.
+- Several datasources: `spring.datasource` wins; otherwise pick one with `FILE#name`, where `name` is the full key prefix or its last part (`#report` matches `app.datasource.report`). The error lists what was found.
+- Spring rules that apply: relaxed key names (`jdbc-url` = `jdbcUrl`), `${VAR}` and `${VAR:default}` placeholders (environment first, then the file), environment overrides such as `SPRING_DATASOURCE_PASSWORD`, YAML documents with `spring.config.activate.on-profile`, and `application-<profile>.properties|yml` next to the file. Active profiles come from `-profile`, `SPRING_PROFILES_ACTIVE` or `spring.profiles.active`. Flyway / Liquibase without their own user fall back to `spring.datasource`.
+- An encrypted password (Jasypt `ENC(...)`) or an unset placeholder is reported and the password is prompted instead.
+- `-user`, `-password`, `-host`, `-port`, `-db` and `SQLCLI_PASSWORD` still override the file.
+- JDBC-only URL options that the Go drivers do not know are translated or dropped: `useSSL` / `sslMode` → `tls`, `currentSchema` → `search_path`, `ApplicationName` → `application_name`, `ssl=true` → `sslmode=require`; things like `serverTimezone`, `characterEncoding`, `prepareThreshold` are ignored. This applies to every `jdbc:` URL, not only those from config files.
+
 ## Proxy and SSH tunnel
 
 `-proxy` and `-tun` can be repeated and mixed; the hops are chained in the order they appear on the command line.
@@ -195,6 +221,7 @@ docker run -d --name ora   -e ORACLE_PASSWORD=pass -e APP_USER=test -e APP_USER_
 ```
 main.go              flags, quick mode, dispatch to TUI
 internal/conn        DSN parsing + auto-detect, driver DSN building, Open()
+internal/appcfg      datasource from Spring Boot / Hibernate / JPA config files
 internal/query       statement splitter, Exec/ExecScript, value formatting, ListTables/DescribeTable
 internal/tunnel      socks4/socks5/http proxy + ssh tunnel dialer chain
 internal/format      table / csv / tsv / json / vertical renderers

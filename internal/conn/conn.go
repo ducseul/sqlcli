@@ -188,6 +188,7 @@ func parseJDBC(rest string) (*Config, error) {
 				delete(c.Params, k)
 			}
 		}
+		translateJDBCParams(c)
 		return c, nil
 	}
 
@@ -233,6 +234,85 @@ func parseJDBC(rest string) (*Config, error) {
 		return nil, fmt.Errorf("invalid Oracle JDBC target %q", target)
 	}
 	return c.fill(), nil
+}
+
+// Driver parameters that mean the same in JDBC URLs and the Go drivers.
+var (
+	pgParams = map[string]bool{
+		"sslmode": true, "sslrootcert": true, "sslcert": true, "sslkey": true, "sslpassword": true,
+		"application_name": true, "search_path": true, "options": true,
+		"target_session_attrs": true, "connect_timeout": true,
+	}
+	mysqlParams = map[string]bool{
+		"allowAllFiles": true, "allowCleartextPasswords": true, "allowFallbackToPlaintext": true,
+		"allowNativePasswords": true, "allowOldPasswords": true, "charset": true,
+		"checkConnLiveness": true, "clientFoundRows": true, "collation": true,
+		"columnsWithAlias": true, "interpolateParams": true, "loc": true, "timeTruncate": true,
+		"maxAllowedPacket": true, "multiStatements": true, "parseTime": true, "readTimeout": true,
+		"rejectReadOnly": true, "serverPubKey": true, "timeout": true, "tls": true,
+		"writeTimeout": true, "connectionAttributes": true,
+	}
+)
+
+// translateJDBCParams maps JDBC driver options (pgjdbc, Connector/J,
+// MariaDB Connector/J) to their Go driver equivalents and drops the rest:
+// pgx would send unknown ones as server settings and go-sql-driver as SET
+// statements, and both fail on names like useSSL or serverTimezone.
+func translateJDBCParams(c *Config) {
+	in := c.Params
+	c.Params = map[string]string{}
+	get := func(k string) (string, bool) {
+		for pk, v := range in {
+			if strings.EqualFold(pk, k) {
+				return v, true
+			}
+		}
+		return "", false
+	}
+	switch c.Type {
+	case Postgres:
+		for k, v := range in {
+			if pgParams[k] {
+				c.Params[k] = v
+			}
+		}
+		if v, ok := get("currentSchema"); ok {
+			c.Params["search_path"] = v
+		}
+		if v, ok := get("ApplicationName"); ok {
+			c.Params["application_name"] = v
+		}
+		if v, ok := get("ssl"); ok && c.Params["sslmode"] == "" && strings.EqualFold(v, "true") {
+			c.Params["sslmode"] = "require"
+		}
+		if v, ok := get("connectTimeout"); ok && c.Params["connect_timeout"] == "" {
+			c.Params["connect_timeout"] = v
+		}
+	case MariaDB:
+		for k, v := range in {
+			if mysqlParams[k] {
+				c.Params[k] = v
+			}
+		}
+		if c.Params["tls"] == "" {
+			if v, ok := get("sslMode"); ok {
+				switch strings.ToUpper(v) {
+				case "DISABLED":
+					c.Params["tls"] = "false"
+				case "VERIFY_CA", "VERIFY_IDENTITY", "VERIFY-FULL", "VERIFY-CA":
+					c.Params["tls"] = "true"
+				case "REQUIRED", "PREFERRED", "TRUST":
+					c.Params["tls"] = "preferred"
+				}
+			} else if v, ok := get("useSSL"); ok {
+				if strings.EqualFold(v, "true") {
+					c.Params["tls"] = "preferred"
+				} else {
+					c.Params["tls"] = "false"
+				}
+			}
+		}
+	}
 }
 
 func parseKeyValue(dsn string) (*Config, error) {

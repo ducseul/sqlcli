@@ -17,6 +17,7 @@ import (
 
 	"golang.org/x/term"
 
+	"sqlcli/internal/appcfg"
 	"sqlcli/internal/conn"
 	"sqlcli/internal/format"
 	"sqlcli/internal/pager"
@@ -65,7 +66,17 @@ CONNECTION (pick one style)
                   jdbc:oracle:thin:@host:1521:SID     (ojdbc, also @host:1521/service,
                                                        @//host:1521/service, @(DESCRIPTION=...))
                   jdbc:postgresql://host:5432/db      (also jdbc:mysql://, jdbc:mariadb://)
-                A bare first argument is treated as -dsn.
+                A bare first argument is treated as -dsn (or -config when it is a
+                config file or a directory holding one).
+  -config FILE[#name]  read the datasource from a Java app config instead of the
+                command line (keeps the password out of shell history):
+                  application.properties | application.yml   (Spring Boot)
+                  hibernate.properties | hibernate.cfg.xml | persistence.xml
+                A directory is searched (., config/, src/main/resources/).
+                #name picks one of several datasources (spring.datasource.<name>).
+                ${VAR:default} placeholders and SPRING_DATASOURCE_* env vars apply.
+  -profile P    active Spring profile(s), comma separated
+                (default SPRING_PROFILES_ACTIVE / spring.profiles.active)
   -type T       postgres | mariadb | mysql | oracle
   -host H       default localhost
   -port N       default 5432 / 3306 / 1521 by type
@@ -109,6 +120,7 @@ Author: %s
 func main() {
 	var (
 		dsn, typ, host, user, password, database   string
+		configFile, profile, configOrigin          string
 		port                                       int
 		sqlText, file, fmtName, outFile            string
 		limit                                      int
@@ -134,6 +146,8 @@ func main() {
 	flag.StringVar(&password, "password", os.Getenv("SQLCLI_PASSWORD"), "password")
 	flag.StringVar(&password, "p", os.Getenv("SQLCLI_PASSWORD"), "password (short for -password)")
 	flag.StringVar(&database, "db", "", "database / service name")
+	flag.StringVar(&configFile, "config", "", "Spring Boot / Hibernate config file")
+	flag.StringVar(&profile, "profile", "", "active Spring profile(s)")
 	flag.Var(hopFlag{&via, tunnel.ParseProxy}, "proxy", "proxy hop (socks4|socks5|http)")
 	flag.Var(hopFlag{&via, tunnel.ParseSSH}, "tun", "ssh tunnel hop")
 	flag.Var(hopFlag{&via, tunnel.ParseSSH}, "tunnel", "ssh tunnel hop (same as -tun)")
@@ -169,6 +183,16 @@ func main() {
 		fmt.Fprintf(os.Stderr, "error: unexpected arguments: %v\n", positional[1:])
 		os.Exit(2)
 	}
+	if len(positional) == 1 && configFile == "" && appcfg.IsConfigPath(positional[0]) {
+		configFile, positional = positional[0], nil
+	}
+	if configFile != "" {
+		if dsn != "" && dsn != os.Getenv("SQLCLI_DSN") || len(positional) > 0 {
+			fmt.Fprintln(os.Stderr, "error: give either a connection string or -config, not both")
+			os.Exit(2)
+		}
+		dsn = ""
+	}
 	if len(positional) == 1 {
 		if dsn != "" && dsn != os.Getenv("SQLCLI_DSN") {
 			fmt.Fprintln(os.Stderr, "error: connection string given both as -dsn and as an argument")
@@ -177,7 +201,35 @@ func main() {
 		dsn = positional[0]
 	}
 
+	if configFile != "" {
+		var profiles []string
+		for _, p := range strings.Split(profile, ",") {
+			if p = strings.TrimSpace(p); p != "" {
+				profiles = append(profiles, p)
+			}
+		}
+		src, err := appcfg.Load(configFile, appcfg.Options{Profiles: profiles})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(2)
+		}
+		for _, n := range src.Notes {
+			fmt.Fprintln(os.Stderr, "note:", n)
+		}
+		dsn = src.URL
+		if user == "" {
+			user = src.User
+		}
+		if password == "" {
+			password = src.Password
+		}
+		configOrigin = src.Origin
+	}
+
 	cfg, err := buildConfig(dsn, typ, host, port, user, password, database)
+	if err != nil && configOrigin != "" {
+		err = fmt.Errorf("%s: %w", configOrigin, err)
+	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		fmt.Fprintln(os.Stderr, "run with -h for help")

@@ -44,6 +44,23 @@ func TestParse(t *testing.T) {
 	}
 }
 
+func TestJDBCParamsTranslated(t *testing.T) {
+	c, err := Parse("jdbc:mysql://h:3306/d?useSSL=false&serverTimezone=UTC&characterEncoding=UTF-8&charset=utf8mb4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Params) != 2 || c.Params["tls"] != "false" || c.Params["charset"] != "utf8mb4" {
+		t.Fatalf("mysql params: %v", c.Params)
+	}
+	c, err = Parse("jdbc:postgresql://h/d?currentSchema=app&ssl=true&prepareThreshold=0&sslmode=disable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Params) != 2 || c.Params["search_path"] != "app" || c.Params["sslmode"] != "disable" {
+		t.Fatalf("pg params: %v", c.Params)
+	}
+}
+
 func TestParseJDBCOracleSID(t *testing.T) {
 	c, err := Parse("jdbc:oracle:thin:@10.0.0.1:1521:db12c")
 	if err != nil {
