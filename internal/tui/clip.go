@@ -22,11 +22,17 @@ func (u *ui) copyFocused() {
 	switch f := u.app.GetFocus().(type) {
 	case *tview.TextArea:
 		sel, start, end := f.GetSelection()
-		if start == end {
-			u.setStatus("[yellow]nothing selected[-] (Shift+Arrows to select)")
-			return
+		if start != end {
+			text, what = sel, "selection"
+			break
 		}
-		text, what = sel, "selection"
+		// A read-only popup copies all of its text when nothing is selected.
+		if name, _ := u.root.GetFrontPage(); name != "main" {
+			text, what = f.GetText(), "popup text"
+			break
+		}
+		u.setStatus("[yellow]nothing selected[-] (Shift+Arrows to select)")
+		return
 	case *tview.Table:
 		row, col := f.GetSelection()
 		if f != u.results || u.last == nil || row < 1 || row-1 >= len(u.last.Rows) || col >= len(u.last.Rows[row-1]) {
@@ -78,7 +84,8 @@ func (u *ui) pasteClipboard() {
 		return
 	}
 	if name, _ := u.root.GetFrontPage(); name != "main" {
-		return // read-only popup
+		u.setStatus("[yellow]popup is read-only[-], paste goes into the SQL editor or a filter box")
+		return
 	}
 	u.hideCompletion()
 	_, start, end := u.editor.GetSelection()

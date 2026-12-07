@@ -828,6 +828,7 @@ const helpText = `[yellow::b]GLOBAL[-::-]
   [green]F9[-]              explain the statement under the cursor (or the selection)
   [green]Shift+F9[-]        raw explain: JSON plan (PG / MariaDB), PLAN_TABLE rows (Oracle)
   [green]Ctrl+C[-] / [green]Ctrl+Insert[-]  copy: selected SQL text / selected result cell / table name
+                    (in a popup: the selection, or all of its text if nothing is selected)
   [green]Ctrl+V[-]          paste the clipboard into the SQL editor
                     (no clipboard tool on the host: use the terminal's paste key)
   [green]Ctrl+L[-]          clear the editor
