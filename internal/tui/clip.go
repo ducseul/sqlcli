@@ -60,7 +60,13 @@ func (u *ui) copyFocused() {
 func (u *ui) pasteClipboard() {
 	text, err := clipboard.Read()
 	if err != nil {
-		u.setStatus(fmt.Sprintf("[red]paste failed:[-] %s", tview.Escape(err.Error())))
+		// No clipboard tool on this machine (typical over SSH / webshell): the
+		// terminal itself owns the clipboard, so its paste key does the job.
+		msg := tview.Escape(err.Error())
+		if errors.Is(err, clipboard.ErrUnavailable) {
+			msg += " - use the terminal's paste (Ctrl+Shift+V, Shift+Insert or right-click)"
+		}
+		u.setStatus(fmt.Sprintf("[red]paste failed:[-] %s", msg))
 		return
 	}
 	text = strings.ReplaceAll(text, "\r\n", "\n")

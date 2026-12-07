@@ -241,6 +241,13 @@ func (u *ui) globalKeys(ev *tcell.EventKey) *tcell.EventKey {
 	case tcell.KeyCtrlV:
 		u.pasteClipboard()
 		return nil
+	case tcell.KeyInsert:
+		// Ctrl+Insert is the copy key for terminals that eat Ctrl+C (web
+		// terminals / webshells): both keys send plain escape sequences.
+		if ev.Modifiers()&tcell.ModCtrl != 0 {
+			u.copyFocused()
+			return nil
+		}
 	case tcell.KeyCtrlP:
 		// Ctrl+P toggles the command palette; other popups ignore it.
 		switch name, _ := u.root.GetFrontPage(); name {
@@ -279,8 +286,10 @@ func (u *ui) globalKeys(ev *tcell.EventKey) *tcell.EventKey {
 		return nil
 	}
 	// Ctrl+Enter: most terminals send it as LF (Ctrl+J); the Windows console
-	// and terminals with extended key reporting send Enter + Ctrl.
-	if (ev.Key() == tcell.KeyEnter && ev.Modifiers()&tcell.ModCtrl != 0) || ev.Key() == tcell.KeyCtrlJ {
+	// and terminals with extended key reporting send Enter + Ctrl. Web
+	// terminals (webshells) send Ctrl+Enter as a plain Enter, so Alt+Enter
+	// and F4 are the same action there.
+	if (ev.Key() == tcell.KeyEnter && ev.Modifiers()&(tcell.ModCtrl|tcell.ModAlt) != 0) || ev.Key() == tcell.KeyCtrlJ || ev.Key() == tcell.KeyF4 {
 		u.runStatementAtCursor()
 		return nil
 	}
@@ -805,6 +814,7 @@ const helpText = `[yellow::b]GLOBAL[-::-]
                     ("Connection status": ping, loss, jitter, traffic, server info)
   [green]F5[-] / [green]Ctrl+E[-]     run the editor contents (or only the selected text)
   [green]Ctrl+Enter[-]      run only the statement under the cursor (or the selection)
+  [green]Alt+Enter[-] / [green]F4[-]  same as Ctrl+Enter (for web terminals / webshells)
   [green]Ctrl+Shift+Left/Right[-]  narrow / widen the Tables sidebar
   [green]Ctrl+Shift+Up/Down[-]     move the SQL / Results divider up / down
   [green]Ctrl+Space[-]      open the autocomplete dropdown
@@ -814,8 +824,9 @@ const helpText = `[yellow::b]GLOBAL[-::-]
   [green]F8[-]              export the current result to a CSV file
   [green]F9[-]              explain the statement under the cursor (or the selection)
   [green]Shift+F9[-]        raw explain: JSON plan (PG / MariaDB), PLAN_TABLE rows (Oracle)
-  [green]Ctrl+C[-]          copy: selected SQL text / selected result cell / table name
+  [green]Ctrl+C[-] / [green]Ctrl+Insert[-]  copy: selected SQL text / selected result cell / table name
   [green]Ctrl+V[-]          paste the clipboard into the SQL editor
+                    (no clipboard tool on the host: use the terminal's paste key)
   [green]Ctrl+L[-]          clear the editor
   [green]Tab[-] / [green]Shift+Tab[-]  cycle focus: Tables -> SQL -> Results
   [green]Ctrl+Q[-]          quit

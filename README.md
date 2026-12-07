@@ -163,6 +163,7 @@ sqlcli "oracle://user:pass@host:1521/SVC"
 | `Ctrl+P` | command palette: type to filter every action, `Up`/`Down` pick, `Enter` runs, `Esc` closes; also has `Connection status`, `Version` (version, build date, author) and `Author` |
 | `F5` / `Ctrl+E` | run editor contents (or only the selected text) |
 | `Ctrl+Enter` | run only the statement under the cursor (or the selected text) |
+| `Alt+Enter` / `F4` | same as `Ctrl+Enter`; use these in web terminals / webshells, which send `Ctrl+Enter` as a plain `Enter` |
 | `Ctrl+Shift+Left` / `Ctrl+Shift+Right` | narrow / widen the Tables sidebar |
 | `Ctrl+Shift+Up` / `Ctrl+Shift+Down` | move the SQL / Results divider up / down |
 | `Ctrl+Space` | open the autocomplete dropdown |
@@ -172,8 +173,8 @@ sqlcli "oracle://user:pass@host:1521/SVC"
 | `F8` | export the current result to CSV |
 | `F9` | explain the statement under the cursor (or the selection) |
 | `Shift+F9` | raw explain: JSON plan (PostgreSQL / MariaDB), `PLAN_TABLE` rows (Oracle) |
-| `Ctrl+C` | copy: the selected SQL text, the selected result cell (full value) or the table name |
-| `Ctrl+V` | paste the clipboard into the SQL editor |
+| `Ctrl+C` / `Ctrl+Insert` | copy: the selected SQL text, the selected result cell (full value) or the table name |
+| `Ctrl+V` | paste the clipboard into the SQL editor (on a host with no clipboard tool, use the terminal's own paste key) |
 | `Ctrl+L` | clear the editor |
 | `Tab` / `Shift+Tab` | cycle focus: tables → editor → results |
 | `Ctrl+Q` | quit |
