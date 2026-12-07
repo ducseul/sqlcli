@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 )
 
@@ -41,30 +40,24 @@ func jsonView(s string, mode byte) string {
 // B = beautiful (indented), M = minify (one line). Esc closes the popup.
 func (u *ui) showJSON(title, body string) {
 	// The outer frame carries the title and the key hints; the text area inside has no border.
-	tv := tview.NewTextView().SetScrollable(true).SetWrap(true)
 	frame := tview.NewFlex().SetDirection(tview.FlexRow)
 	frame.SetBorder(true).SetTitleAlign(tview.AlignLeft)
 	names := map[byte]string{'d': "default", 'b': "beautiful", 'm': "minify"}
-	show := func(mode byte) {
-		tv.SetText(tview.Escape(jsonView(body, mode)))
+	var show func(mode byte)
+	tv := newReadOnlyText(func(r rune) {
+		switch r {
+		case 'd', 'D':
+			show('d')
+		case 'b', 'B':
+			show('b')
+		case 'm', 'M':
+			show('m')
+		}
+	})
+	show = func(mode byte) {
+		tv.SetText(jsonView(body, mode), false)
 		frame.SetTitle(fmt.Sprintf("%s| view: %s ", title, names[mode]))
 	}
-	tv.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
-		if ev.Key() == tcell.KeyRune {
-			switch ev.Rune() {
-			case 'd', 'D':
-				show('d')
-				return nil
-			case 'b', 'B':
-				show('b')
-				return nil
-			case 'm', 'M':
-				show('m')
-				return nil
-			}
-		}
-		return ev
-	})
 	show('d')
 	// Key hints sit on the bottom line inside the frame, right-aligned like the main hints bar.
 	hints := tview.NewTextView().SetDynamicColors(true).SetTextAlign(tview.AlignRight)

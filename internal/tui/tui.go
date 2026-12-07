@@ -929,10 +929,32 @@ func (u *ui) showCell(row, col int) {
 }
 
 func (u *ui) showText(title, body string) {
-	tv := tview.NewTextView().SetText(tview.Escape(body)).SetScrollable(true).SetWrap(true)
+	tv := newReadOnlyText(nil)
+	tv.SetText(body, false)
 	tv.SetBorder(true).SetTitle(title + "(Esc=close) ").SetTitleAlign(tview.AlignLeft)
 	u.root.AddPage("text", center(tv, 0.8, 0.7), true, true)
 	u.app.SetFocus(tv)
+}
+
+// newReadOnlyText returns a text area you can scroll and select in (mouse drag,
+// double-click a word, Shift+arrows) and copy from with Ctrl+C, but not edit.
+// onRune, if set, sees every typed letter first (used for popup shortcuts).
+func newReadOnlyText(onRune func(r rune)) *tview.TextArea {
+	ta := tview.NewTextArea()
+	ta.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
+		switch ev.Key() {
+		case tcell.KeyRune:
+			if onRune != nil {
+				onRune(ev.Rune())
+			}
+			return nil
+		case tcell.KeyLeft, tcell.KeyRight, tcell.KeyUp, tcell.KeyDown,
+			tcell.KeyHome, tcell.KeyEnd, tcell.KeyPgUp, tcell.KeyPgDn, tcell.KeyCtrlA:
+			return ev // movement and selection; every other key would edit the text
+		}
+		return nil
+	})
+	return ta
 }
 
 // center wraps p in a flex so it is centered with the given fractional size.
