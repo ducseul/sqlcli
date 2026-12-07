@@ -854,6 +854,7 @@ const helpText = `[yellow::b]GLOBAL[-::-]
 [yellow::b]RESULTS[-::-]
   Arrow keys / PgUp / PgDn move; [green]Enter[-] or [green]V[-] on a cell shows its full value.
   Cells are clipped to 40 chars; NULL is shown in gray.
+  In the popup of a JSON cell: [green]D[-] default (as stored), [green]B[-] beautiful, [green]M[-] minify.
   Rows are capped at the -limit value (default 1000); the status bar says
   "truncated" when the cap was hit.
 
@@ -913,7 +914,18 @@ func (u *ui) showCell(row, col int) {
 	if row < 1 || u.last == nil || row-1 >= len(u.last.Rows) || col < 0 || col >= len(u.last.Rows[row-1]) {
 		return
 	}
-	u.showText(fmt.Sprintf(" %s (row %d) ", u.last.Columns[col], row), u.last.Rows[row-1][col])
+	// Show the source as table.column when the SELECT makes it clear.
+	name := u.last.Columns[col]
+	if srcs := schema.ColumnSources(u.last.Statement, u.last.Columns, u.schema); srcs[col].Table != "" {
+		name = srcs[col].Qualified(name)
+	}
+	value := u.last.Rows[row-1][col]
+	title := fmt.Sprintf(" %s (row %d) ", name, row)
+	if looksJSON(value) {
+		u.showJSON(title, value)
+		return
+	}
+	u.showText(title, value)
 }
 
 func (u *ui) showText(title, body string) {
