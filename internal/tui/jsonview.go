@@ -40,12 +40,14 @@ func jsonView(s string, mode byte) string {
 // showJSON opens the cell popup for a JSON value. Keys: D = default (as stored),
 // B = beautiful (indented), M = minify (one line). Esc closes the popup.
 func (u *ui) showJSON(title, body string) {
+	// The outer frame carries the title and the key hints; the text area inside has no border.
 	tv := tview.NewTextView().SetScrollable(true).SetWrap(true)
-	tv.SetBorder(true).SetTitleAlign(tview.AlignLeft)
+	frame := tview.NewFlex().SetDirection(tview.FlexRow)
+	frame.SetBorder(true).SetTitleAlign(tview.AlignLeft)
 	names := map[byte]string{'d': "default", 'b': "beautiful", 'm': "minify"}
 	show := func(mode byte) {
 		tv.SetText(tview.Escape(jsonView(body, mode)))
-		tv.SetTitle(fmt.Sprintf("%s| view: %s | D default  B beautiful  M minify | Esc=close ", title, names[mode]))
+		frame.SetTitle(fmt.Sprintf("%s| view: %s ", title, names[mode]))
 	}
 	tv.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
 		if ev.Key() == tcell.KeyRune {
@@ -64,6 +66,10 @@ func (u *ui) showJSON(title, body string) {
 		return ev
 	})
 	show('d')
-	u.root.AddPage("text", center(tv, 0.8, 0.7), true, true)
+	// Key hints sit on the bottom line inside the frame, right-aligned like the main hints bar.
+	hints := tview.NewTextView().SetDynamicColors(true).SetTextAlign(tview.AlignRight)
+	hints.SetText("[gray]D[-] default  [gray]B[-] beautiful  [gray]M[-] minify  [gray]Esc[-] close")
+	frame.AddItem(tv, 0, 1, true).AddItem(hints, 1, 0, false)
+	u.root.AddPage("text", center(frame, 0.8, 0.7), true, true)
 	u.app.SetFocus(tv)
 }
