@@ -155,12 +155,7 @@ func (u *ui) build() {
 	u.results = tview.NewTable().SetBorders(false).SetSeparator(tview.Borders.Vertical).
 		SetFixed(1, 0).SetSelectable(true, true)
 	u.results.SetBorder(true).SetTitle(" Results ").SetTitleAlign(tview.AlignLeft)
-	u.results.SetSelectedFunc(func(row, col int) {
-		if row == 0 || u.last == nil || row-1 >= len(u.last.Rows) {
-			return
-		}
-		u.showText(fmt.Sprintf(" %s (row %d) ", u.last.Columns[col], row), u.last.Rows[row-1][col])
-	})
+	u.results.SetSelectedFunc(func(row, col int) { u.showCell(row, col) })
 
 	// Status + hints
 	u.status = tview.NewTextView().SetDynamicColors(true).SetWrap(false)
@@ -342,6 +337,14 @@ func (u *ui) globalKeys(ev *tcell.EventKey) *tcell.EventKey {
 	case tcell.KeyTab, tcell.KeyBacktab:
 		u.cycleFocus(ev.Key() == tcell.KeyBacktab)
 		return nil
+	case tcell.KeyRune:
+		// V on a result cell opens its full value (same popup as Enter).
+		// Only when Results has focus, so typing V in the SQL editor still works.
+		if (ev.Rune() == 'v' || ev.Rune() == 'V') && u.app.GetFocus() == u.results {
+			row, col := u.results.GetSelection()
+			u.showCell(row, col)
+			return nil
+		}
 	}
 	return ev
 }
@@ -849,7 +852,7 @@ const helpText = `[yellow::b]GLOBAL[-::-]
   [green]r[-]               reload tables + columns (refreshes the cache)
 
 [yellow::b]RESULTS[-::-]
-  Arrow keys / PgUp / PgDn move; [green]Enter[-] on a cell shows its full value.
+  Arrow keys / PgUp / PgDn move; [green]Enter[-] or [green]V[-] on a cell shows its full value.
   Cells are clipped to 40 chars; NULL is shown in gray.
   Rows are capped at the -limit value (default 1000); the status bar says
   "truncated" when the cap was hit.
@@ -903,6 +906,15 @@ func (u *ui) showAbout(full bool) {
 }
 
 // ---- helpers ---------------------------------------------------------------
+
+// showCell opens a popup with the full, unclipped value of the result cell at
+// (row, col). Row 0 is the header and rows past the result are ignored.
+func (u *ui) showCell(row, col int) {
+	if row < 1 || u.last == nil || row-1 >= len(u.last.Rows) || col < 0 || col >= len(u.last.Rows[row-1]) {
+		return
+	}
+	u.showText(fmt.Sprintf(" %s (row %d) ", u.last.Columns[col], row), u.last.Rows[row-1][col])
+}
 
 func (u *ui) showText(title, body string) {
 	tv := tview.NewTextView().SetText(tview.Escape(body)).SetScrollable(true).SetWrap(true)
